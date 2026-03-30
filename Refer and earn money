@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+  <title>Impact Walk | Referral Income</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      background: #f0f4f8;
+      margin: 0;
+      padding-bottom: 70px;
+    }
+    .app-header {
+      background: linear-gradient(135deg, #0f172a, #1e293b);
+      color: white;
+      padding: 1rem;
+      text-align: center;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .card {
+      background: white;
+      margin: 1rem;
+      padding: 1.2rem;
+      border-radius: 1.5rem;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+    }
+    input, button, .btn {
+      width: 100%;
+      padding: 0.75rem;
+      margin-top: 0.6rem;
+      border-radius: 2rem;
+      border: 1px solid #cbd5e1;
+      font-size: 1rem;
+    }
+    button, .btn {
+      background: #16a34a;
+      color: white;
+      font-weight: bold;
+      border: none;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+    button:active { transform: scale(0.98); }
+    .row { display: flex; gap: 0.5rem; }
+    .row button { flex: 1; }
+    .text-small { font-size: 0.75rem; color: #475569; margin-top: 0.5rem; }
+    .admin-panel {
+      background: #1e293b;
+      color: white;
+      padding: 1rem;
+      border-radius: 1rem;
+    }
+    .admin-panel button { background: #3b82f6; }
+    .hidden { display: none; }
+    .modal {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(0,0,0,0.7);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+    }
+    .modal-content {
+      background: white;
+      width: 90%;
+      max-width: 400px;
+      padding: 1.5rem;
+      border-radius: 1.5rem;
+    }
+    .transaction-item {
+      background: #f8fafc;
+      padding: 0.5rem;
+      margin: 0.5rem 0;
+      border-radius: 0.8rem;
+      font-size: 0.9rem;
+      border-left: 4px solid #16a34a;
+    }
+    .pending-item { border-left-color: #f59e0b; }
+    .toast-container {
+      position: fixed;
+      bottom: 80px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1100;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      width: 90%;
+      max-width: 350px;
+      pointer-events: none;
+    }
+    .toast {
+      background: #1e293b;
+      color: white;
+      padding: 12px 16px;
+      border-radius: 2rem;
+      font-size: 0.9rem;
+      text-align: center;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+      animation: fadeInOut 3s ease forwards;
+    }
+    @keyframes fadeInOut {
+      0% { opacity: 0; transform: translateY(20px); }
+      10% { opacity: 1; transform: translateY(0); }
+      90% { opacity: 1; transform: translateY(0); }
+      100% { opacity: 0; transform: translateY(-20px); }
+    }
+    .load-more { text-align: center; margin-top: 1rem; }
+    .load-more button { background: #3b82f6; width: auto; padding: 0.5rem 1.5rem; }
+  </style>
+</head>
+<body>
+
+<div class="app-header">
+  <h2>🏆 Impact Walk</h2>
+  <div>💰 ₹<span id="header-balance">0</span></div>
+</div>
+
+<div id="app-content"></div>
+
+<!-- Auth Modal -->
+<div id="auth-modal" class="modal">
+  <div class="modal-content">
+    <h3>Welcome</h3>
+    <input id="login-email" placeholder="Email">
+    <input id="login-password" type="password" placeholder="Password">
+    <button onclick="handleLogin()">Login</button>
+    <hr>
+    <input id="signup-name" placeholder="Full Name">
+    <input id="signup-email" placeholder="Email">
+    <input id="signup-password" type="password" placeholder="Password">
+    <input id="signup-refcode" placeholder="Referral Code (optional)">
+    <button onclick="handleSignup()">Signup</button>
+  </div>
+</div>
+
+<div class="toast-container" id="toast-container"></div>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+  import {
+    getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword,
+    onAuthStateChanged, signOut
+  } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+  import {
+    getFirestore, doc, setDoc, getDoc, updateDoc, addDoc, collection,
+    query, where, getDocs, serverTimestamp, increment, deleteDoc, runTransaction,
+    onSnapshot, limit, orderBy, startAfter
+  } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+  // Firebase config
+  const app = initializeApp({
+    apiKey: "AIzaSyBIebPXVjzVBZl380ZCELg2LUSCLr-6QrE",
+    authDomain: "neurocoin-ntc.firebaseapp.com",
+    projectId: "neurocoin-ntc"
+  });
+
+  const auth = getAuth(app);
+  const db = getFirestore(app);
+  const ADMIN_EMAIL = "bonagirispinoj@gmail.com";
+  const ADMIN_WHATSAPP = "9110563921";
+  const REFERRAL_BONUS = 500;
+  const UNLOCK_FEE = 2000;
+  const MIN_WITHDRAWAL = 500;
+  const DAILY_WITHDRAWAL_LIMIT = 5000;
+  const UTR_RATE_LIMIT_HOURS = 1;
+
+  let currentUser = null;
+  let userData = null;
+  let unsubscribeUser = null;
+  let unsubscribeTransactions = null;
+
+  const el = id => document.getElementById(id);
+  function showToast(msg) {
+    const container = document.getElementById("toast-container");
+    const toast = document.createElement("div");
+    toast.className = "toast";
+    toast.textContent = msg;
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 3000);
+  }
+
+  function showAuthModal() { el("auth-modal").classList.remove("hidden"); }
+  function hideAuthModal() { el("auth-modal").classList.add("hidden"); }
+
+  // ========== AUTO-REFERRAL FROM URL ==========
+  function getRefFromURL() {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("ref");
+  }
+
+  const urlRef = getRefFromURL();
+  if (urlRef) {
+    setTimeout(() => {
+      const refInput = document.getElementById("signup-refcode");
+      if (refInput && !refInput.value) refInput.value = urlRef;
+    }, 100);
+  }
+
+  // ========== AUTH ==========
+  window.handleSignup = async () => {
+    try {
+      const name = el("signup-name").value.trim();
+      const email = el("signup-email").value.trim();
+      const pass = el("signup-password").value;
+      let refCode = el("signup-refcode").value.trim();
+      if (!refCode) refCode = getRefFromURL();
+
+      if (!email || !pass || !name) throw new Error("All fields required");
+      if (pass.length < 6) throw new Error("Password must be at least 6 characters");
+
+      const userCred = await createUserWithEmailAndPassword(auth, email, pass);
+      const uid = userCred.user.uid;
+
+      const newRefCode = Math.random().toString(36).substring(2, 8).toUpperCase();
+      let referredBy = null;
+      if (refCode) {
+        const q = query(collection(db, "users"), where("referralCode", "==", refCode));
+        const snap = await getDocs(q);
+        if (!snap.empty) referredBy = snap.docs[0].id;
+      }
+
+      await setDoc(doc(db, "users", uid), {
+        email,
+        displayName: name,
+        balance: 0,
+        totalReferrals: 0,
+        referralCode: newRefCode,
+        referredBy,
+        unlocked: false,
+        bonusGiven: false,
+        createdAt: serverTimestamp()
+      });
+
+      showToast("Signup successful! Please login.");
+      hideAuthModal();
+    } catch (e) { showToast(e.message); }
+  };
+
+  window.handleLogin = async () => {
+    try {
+      const email = el("login-email").value;
+      const pass = el("login-password").value;
+      if (!email || !pass) throw new Error("Email and password required");
+      await signInWithEmailAndPassword(auth, email, pass);
+      hideAuthModal();
+    } catch (e) { showToast("Login failed: " + e.message); }
+  };
+
+  window.logout = async () => {
+    if (unsubscribeUser) unsubscribeUser();
+    if (unsubscribeTransactions) unsubscribeTransactions();
+    if (watchId) navigator.geolocation.clearWatch(watchId);
+    await signOut(auth);
+    showAuthModal();
+  };
+
+  // ========== REAL-TIME USER LISTENER ==========
+  function listenUser(uid) {
+    const userRef = doc(db, "users", uid);
+    if (unsubscribeUser) unsubscribeUser();
+    unsubscribeUser = onSnapshot(userRef, (snap) => {
+      if (snap.exists()) {
+        userData = snap.data();
+        userData.uid = uid;
+        renderMainUI();
+        document.getElementById("header-balance").innerText = userData.balance;
+      } else {
+        console.warn("User document missing");
+      }
+    }, (err) => console.error("User listener error:", err));
+  }
+
+  // ========== TRANSACTION HISTORY (NO INDEX, client-side sort) ==========
+  async function loadTransactionHistory(uid) {
+    const withdrawalsSnap = await getDocs(collection(db, "withdrawals"), where("userId", "==", uid));
+    const referralSnap = await getDocs(collection(db, "referralTransactions"), where("userId", "==", uid));
+
+    const all = [];
+    withdrawalsSnap.forEach(doc => {
+      const tx = doc.data();
+      all.push({ ...tx, id: doc.id, type: 'withdrawal', createdAt: tx.createdAt?.toDate() || new Date(0) });
+    });
+    referralSnap.forEach(doc => {
+      const tx = doc.data();
+      all.push({ ...tx, type: 'referral', createdAt: tx.createdAt?.toDate() || new Date(0) });
+    });
+    all.sort((a,b) => b.createdAt - a.createdAt);
+
+    let html = "<h3>Transaction History</h3>";
+    if (all.length === 0) {
+      html += "<p>No transactions yet.</p>";
+    } else {
+      all.forEach(tx => {
+        const date = tx.createdAt ? tx.createdAt.toLocaleString() : "Pending";
+        if (tx.type === 'withdrawal') {
+          html += `<div class="transaction-item ${tx.status === 'pending' ? 'pending-item' : ''}">
+            💸 Withdrawal: ₹${tx.amount} — ${tx.status.toUpperCase()} (${date})
+          </div>`;
+        } else {
+          html += `<div class="transaction-item">
+            🤝 Referral Bonus: ₹${tx.amount} — from ${tx.fromUser || 'referral'} (${date})
+          </div>`;
+        }
+      });
+    }
+    const historyDiv = document.getElementById("transaction-history");
+    if (historyDiv) historyDiv.innerHTML = html;
+  }
+
+  function listenTransactions(uid) {
+    if (unsubscribeTransactions) unsubscribeTransactions();
+    const unsub1 = onSnapshot(query(collection(db, "withdrawals"), where("userId", "==", uid)), () => loadTransactionHistory(uid));
+    const unsub2 = onSnapshot(query(collection(db, "referralTransactions"), where("userId", "==", uid)), () => loadTransactionHistory(uid));
+    unsubscribeTransactions = () => { unsub1(); unsub2(); };
+    loadTransactionHistory(uid);
+  }
+
+  // ========== MAIN UI RENDER ==========
+  function renderMainUI() {
+    const container = el("app-content");
+    const isAdmin = (userData.email === ADMIN_EMAIL);
+    const unlocked = userData.unlocked;
+
+    container.innerHTML = `
+      <div class="card">
+        <h3>💰 Balance</h3>
+        <p style="font-size:2rem; font-weight:bold;">₹${userData.balance || 0}</p>
+        <p>Total Referrals: ${userData.totalReferrals || 0}</p>
+        <p>Referral Earnings: ₹${(userData.totalReferrals || 0) * REFERRAL_BONUS}</p>
+      </div>
+
+      <div class="card">
+        <h3>🔓 Unlock Referral Link</h3>
+        <p id="unlock-status">${unlocked ? "✅ Unlocked" : "🔒 Locked – Pay ₹2000 to get your referral link"}</p>
+        ${!unlocked ? `
+          <input id="utr-input" placeholder="Enter UTR (8-20 letters & numbers)">
+          <button onclick="submitUTR()">Submit UTR</button>
+          <p class="text-small">UPI: bonagirispinoj-1@oksbi · Pay ₹2000 then submit UTR. Admin will approve within 24h.</p>
+        ` : `
+          <div>
+            <p><strong>Your Referral Code:</strong> ${userData.referralCode}</p>
+            <div class="row">
+              <input id="ref-link" readonly value="${window.location.origin}?ref=${userData.referralCode}">
+              <button onclick="copyRefLink()">Copy Link</button>
+            </div>
+            <p class="text-small">Earn ₹500 for every friend who pays ₹2000 and unlocks.</p>
+          </div>
+        `}
+      </div>
+
+      <div class="card">
+        <h3>🚶 Free Walk Tracker</h3>
+        <div id="walk-stats">
+          <p>Distance: <span id="walk-distance">0.00</span> km</p>
+          <p>Steps: <span id="walk-steps">0</span></p>
+          <p>🔥 Calories: <span id="walk-calories">0</span></p>
+        </div>
+        <div class="row">
+          <button onclick="startWalk()">Start Walk</button>
+          <button onclick="stopWalk()">Stop Walk</button>
+        </div>
+        <p class="text-small">GPS tracking (no earnings). Approx 1300 steps/km, 100 calories/km.</p>
+      </div>
+
+      <div class="card">
+        <h3>💸 Withdraw Earnings</h3>
+        <input id="withdraw-amount" type="number" placeholder="Amount (min ₹${MIN_WITHDRAWAL})">
+        <input id="withdraw-upi" placeholder="Your UPI ID">
+        <button onclick="requestWithdrawal()">Request Withdrawal</button>
+        <p class="text-small">Admin approves within 24-48h. Daily limit ₹${DAILY_WITHDRAWAL_LIMIT}.</p>
+      </div>
+
+      <div class="card">
+        <h3>🏆 Referral Prizes</h3>
+        <p>🥇 1st Place: ₹1 Crore</p>
+        <p>🥈 2nd Place: ₹75 Lakhs</p>
+        <p>🥉 3rd Place: ₹50 Lakhs</p>
+        <p class="text-small">Top referrers win big – no time limit!</p>
+      </div>
+
+      <div class="card" id="transaction-history"></div>
+
+      ${isAdmin ? `
+        <div class="card admin-panel" id="admin-panel">
+          <h3>👨‍💼 Admin Panel</h3>
+          <div id="admin-content">Loading...</div>
+          <div id="admin-pagination" class="load-more"></div>
+        </div>
+      ` : ''}
+
+      <div class="card">
+        <button onclick="logout()">Logout</button>
+      </div>
+    `;
+
+    if (currentUser) listenTransactions(currentUser.uid);
+    if (isAdmin) loadAdminPanel();
+  }
+
+  // ========== WALKING (FREE GPS) ==========
+  let watchId = null;
+  let lastPos = null;
+  let lastTime = null;
+  let totalDistance = 0;
+
+  function calculateDistance(lat1, lon1, lat2, lon2) {
+    const R = 6371;
+    const dLat = (lat2 - lat1) * Math.PI / 180;
+    const dLon = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dLat/2)**2 + Math.cos(lat1 * Math.PI/180) * Math.cos(lat2 * Math.PI/180) * Math.sin(dLon/2)**2;
+    return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+  }
+
+  window.startWalk = () => {
+    if (watchId) return showToast("Already tracking a walk.");
+    totalDistance = 0;
+    lastPos = null;
+    lastTime = null;
+    el("walk-distance").innerText = "0.00";
+    el("walk-steps").innerText = "0";
+    el("walk-calories").innerText = "0";
+
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const now = Date.now();
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        if (lastPos && lastTime) {
+          const delta = calculateDistance(lastPos[0], lastPos[1], lat, lng);
+          const timeDiff = (now - lastTime) / 1000;
+          if (timeDiff > 0 && delta < 0.3) {
+            const speed = (delta * 1000) / timeDiff; // m/s
+            if (speed < 4.5) { // anti-cheat
+              totalDistance += delta;
+              const steps = Math.round(totalDistance * 1300);
+              const calories = Math.round(totalDistance * 100);
+              el("walk-distance").innerText = totalDistance.toFixed(3);
+              el("walk-steps").innerText = steps;
+              el("walk-calories").innerText = calories;
+            }
+          }
+        }
+        lastPos = [lat, lng];
+        lastTime = now;
+      },
+      (err) => showToast("GPS error: " + err.message),
+      { enableHighAccuracy: true }
+    );
+  };
+
+  window.stopWalk = () => {
+    if (watchId) {
+      navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+      showToast(`Walk finished. Distance: ${totalDistance.toFixed(3)} km`);
+    } else {
+      showToast("No active walk.");
+    }
+  };
+
+  // ========== REFERRAL LINK ==========
+  window.copyRefLink = () => {
+    const linkInput = el("ref-link");
+    if (linkInput) {
+      linkInput.select();
+      navigator.clipboard.writeText(linkInput.value);
+      showToast("Referral link copied!");
+    }
+  };
+
+  // ========== UTR SUBMISSION WITH RATE LIMIT ==========
+  window.submitUTR = async () => {
+    if (!currentUser) return;
+    const utr = el("utr-input").value.trim();
+    if (!/^[A-Z0-9]{8,20}$/i.test(utr)) {
+      return showToast("UTR must be 8-20 letters and numbers only.");
+    }
+
+    try {
+      // Rate limit: check last submission time
+      const lastUTRQuery = query(collection(db, "payments"), where("userId", "==", currentUser.uid), orderBy("createdAt", "desc"), limit(1));
+      const lastSnap = await getDocs(lastUTRQuery);
+      if (!lastSnap.empty) {
+        const last = lastSnap.docs[0].data();
+        if (last.createdAt) {
+          const lastTime = last.createdAt.toDate();
+          const hoursDiff = (Date.now() - lastTime) / (1000 * 3600);
+          if (hoursDiff < UTR_RATE_LIMIT_HOURS) {
+            return showToast(`Please wait ${UTR_RATE_LIMIT_HOURS} hour(s) before submitting another UTR.`);
+          }
+        }
+      }
+
+      const q = query(collection(db, "payments"), where("utr", "==", utr));
+      const snap = await getDocs(q);
+      if (!snap.empty) return showToast("UTR already submitted. Please use a different one.");
+
+      await addDoc(collection(db, "payments"), {
+        userId: currentUser.uid,
+        email: userData.email,
+        utr,
+        amount: UNLOCK_FEE,
+        status: "pending",
+        createdAt: serverTimestamp()
+      });
+
+      const msg = `💰 Payment Request\nUser: ${userData.email}\nUTR: ${utr}\nAmount: ₹${UNLOCK_FEE}`;
+      const waUrl = `https://wa.me/${ADMIN_WHATSAPP}?text=${encodeURIComponent(msg)}`;
+      window.open(waUrl, "_blank");
+
+      showToast("UTR submitted! Admin will review.");
+      el("utr-input").value = "";
+    } catch (e) { showToast("Error: " + e.message); }
+  };
+
+  // ========== WITHDRAWAL (NO INDEX, client-side daily limit) ==========
+  window.requestWithdrawal = async () => {
+    if (!currentUser) return;
+    const amount = parseFloat(el("withdraw-amount").value);
+    const upi = el("withdraw-upi").value.trim();
+    if (isNaN(amount) || amount < MIN_WITHDRAWAL) return showToast(`Minimum withdrawal ₹${MIN_WITHDRAWAL}`);
+    if (amount > userData.balance) return showToast("Insufficient balance");
+    if (!upi) return showToast("Enter UPI ID");
+
+    try {
+      // Check pending
+      const pendingQuery = query(collection(db, "withdrawals"), where("userId", "==", currentUser.uid), where("status", "==", "pending"));
+      const pendingSnap = await getDocs(pendingQuery);
+      if (!pendingSnap.empty) return showToast("You already have a pending withdrawal request.");
+
+      // Daily limit: fetch all withdrawals for user today and sum in JS
+      const today = new Date(); today.setHours(0,0,0,0);
+      const allWithdrawals = await getDocs(collection(db, "withdrawals"), where("userId", "==", currentUser.uid));
+      let totalToday = 0;
+      allWithdrawals.forEach(d => {
+        const createdAt = d.data().createdAt;
+        if (createdAt && createdAt.toDate() >= today) totalToday += d.data().amount;
+      });
+      if (totalToday + amount > DAILY_WITHDRAWAL_LIMIT) return showToast(`Daily withdrawal limit is ₹${DAILY_WITHDRAWAL_LIMIT}`);
+
+      await addDoc(collection(db, "withdrawals"), {
+        userId: currentUser.uid,
+        amount,
+        upi,
+        status: "pending",
+        createdAt: serverTimestamp()
+      });
+      showToast("Withdrawal request submitted.");
+      el("withdraw-amount").value = "";
+      el("withdraw-upi").value = "";
+    } catch (e) { showToast("Error: " + e.message); }
+  };
+
+  // ========== ADMIN PANEL WITH PAGINATION (requires index on email) ==========
+  let lastUserDoc = null;
+  let loadingUsers = false;
+
+  async function loadAdminPanel() {
+    if (userData.email !== ADMIN_EMAIL) return;
+    const adminDiv = el("admin-content");
+    const paginationDiv = el("admin-pagination");
+    adminDiv.innerHTML = "Loading...";
+
+    try {
+      // Users pagination - order by email (requires index)
+      const usersQuery = query(collection(db, "users"), orderBy("email"), limit(20));
+      const userSnap = await getDocs(usersQuery);
+      lastUserDoc = userSnap.docs[userSnap.docs.length-1];
+
+      let usersHtml = "<h4>Users</h4>";
+      userSnap.forEach(doc => {
+        const u = doc.data();
+        usersHtml += `
+          <div style="background:#2d3748; padding:0.5rem; margin:0.5rem 0; border-radius:8px;">
+            <strong>${u.displayName || u.email}</strong><br>
+            Balance: ₹${u.balance} | Referrals: ${u.totalReferrals || 0}<br>
+            Unlocked: ${u.unlocked ? "Yes" : "No"} | Code: ${u.referralCode}
+            <div class="row" style="margin-top:6px;">
+              <button onclick="adminAddMoney('${doc.id}')">+₹</button>
+              <button onclick="adminResetCap('${doc.id}')">Reset Cap</button>
+              <button onclick="adminDeleteUser('${doc.id}')">Delete</button>
+            </div>
+          </div>`;
+      });
+
+      // Pending payments
+      const pendingPayments = await getDocs(query(collection(db, "payments"), where("status", "==", "pending")));
+      let paymentsHtml = "<h4>Pending UTR Payments</h4>";
+      pendingPayments.forEach(doc => {
+        const p = doc.data();
+        paymentsHtml += `
+          <div style="background:#2d3748; padding:0.5rem; margin:0.5rem 0; border-radius:8px;">
+            ${p.email} | UTR: ${p.utr} | ₹${p.amount}
+            <div class="row" style="margin-top:6px;">
+              <button onclick="adminApprovePayment('${doc.id}', '${p.userId}')">Approve</button>
+              <button onclick="adminRejectPayment('${doc.id}')">Reject</button>
+            </div>
+          </div>`;
+      });
+
+      // Pending withdrawals
+      const pendingWithdrawals = await getDocs(query(collection(db, "withdrawals"), where("status", "==", "pending")));
+      let withdrawalsHtml = "<h4>Pending Withdrawals</h4>";
+      pendingWithdrawals.forEach(doc => {
+        const w = doc.data();
+        withdrawalsHtml += `
+          <div style="background:#2d3748; padding:0.5rem; margin:0.5rem 0; border-radius:8px;">
+            ₹${w.amount} | UPI: ${w.upi} | User: ${w.userId}
+            <div class="row" style="margin-top:6px;">
+              <button onclick="adminApproveWithdrawal('${doc.id}', '${w.userId}', ${w.amount})">Approve</button>
+              <button onclick="adminRejectWithdrawal('${doc.id}')">Reject</button>
+            </div>
+          </div>`;
+      });
+
+      adminDiv.innerHTML = usersHtml + paymentsHtml + withdrawalsHtml;
+      if (userSnap.docs.length === 20) {
+        paginationDiv.innerHTML = `<button onclick="loadMoreUsers()">Load More Users</button>`;
+      } else {
+        paginationDiv.innerHTML = "";
+      }
+    } catch (e) {
+      adminDiv.innerHTML = "Error loading admin data: " + e.message + "<br>Please ensure indexes are created in Firebase Console.";
+    }
+  }
+
+  window.loadMoreUsers = async () => {
+    if (loadingUsers || !lastUserDoc) return;
+    loadingUsers = true;
+    const adminDiv = el("admin-content");
+    const nextQuery = query(collection(db, "users"), orderBy("email"), startAfter(lastUserDoc), limit(20));
+    const userSnap = await getDocs(nextQuery);
+    if (userSnap.empty) {
+      el("admin-pagination").innerHTML = "";
+      loadingUsers = false;
+      return;
+    }
+    lastUserDoc = userSnap.docs[userSnap.docs.length-1];
+
+    let newHtml = "";
+    userSnap.forEach(doc => {
+      const u = doc.data();
+      newHtml += `
+        <div style="background:#2d3748; padding:0.5rem; margin:0.5rem 0; border-radius:8px;">
+          <strong>${u.displayName || u.email}</strong><br>
+          Balance: ₹${u.balance} | Referrals: ${u.totalReferrals || 0}<br>
+          Unlocked: ${u.unlocked ? "Yes" : "No"} | Code: ${u.referralCode}
+          <div class="row" style="margin-top:6px;">
+            <button onclick="adminAddMoney('${doc.id}')">+₹</button>
+            <button onclick="adminResetCap('${doc.id}')">Reset Cap</button>
+            <button onclick="adminDeleteUser('${doc.id}')">Delete</button>
+          </div>
+        </div>`;
+    });
+    adminDiv.insertAdjacentHTML("beforeend", newHtml);
+    if (userSnap.docs.length < 20) el("admin-pagination").innerHTML = "";
+    loadingUsers = false;
+  };
+
+  // Admin actions (all using transactions where needed)
+  window.adminAddMoney = async (uid) => {
+    const amt = prompt("Add amount (₹)");
+    if (amt && !isNaN(amt)) {
+      await updateDoc(doc(db, "users", uid), { balance: increment(Number(amt)) });
+      loadAdminPanel();
+      showToast("Balance updated");
+    }
+  };
+  window.adminResetCap = async (uid) => {
+    await updateDoc(doc(db, "users", uid), { earnedKm: 0 });
+    loadAdminPanel();
+    showToast("Cap reset");
+  };
+  window.adminDeleteUser = async (uid) => {
+    if (confirm("Delete this user permanently?")) {
+      await deleteDoc(doc(db, "users", uid));
+      loadAdminPanel();
+      showToast("User deleted");
+    }
+  };
+  window.adminApprovePayment = async (paymentId, userId) => {
+    try {
+      const userRef = doc(db, "users", userId);
+      const userSnap = await getDoc(userRef);
+      if (!userSnap.exists()) throw new Error("User not found");
+      const user = userSnap.data();
+
+      if (user.unlocked) {
+        showToast("User already unlocked");
+        return;
+      }
+
+      await runTransaction(db, async (tx) => {
+        tx.update(userRef, { unlocked: true });
+        tx.update(doc(db, "payments", paymentId), { status: "approved" });
+
+        if (user.referredBy && !user.bonusGiven) {
+          const referrerRef = doc(db, "users", user.referredBy);
+          const referrerSnap = await tx.get(referrerRef);
+          if (referrerSnap.exists()) {
+            tx.update(referrerRef, {
+              balance: increment(REFERRAL_BONUS),
+              totalReferrals: increment(1)
+            });
+            // Record referral transaction
+            const txRef = collection(db, "referralTransactions");
+            await addDoc(txRef, {
+              userId: user.referredBy,
+              amount: REFERRAL_BONUS,
+              fromUser: user.email,
+              createdAt: serverTimestamp()
+            });
+            tx.update(userRef, { bonusGiven: true });
+          }
+        }
+      });
+      showToast("Payment approved and user unlocked.");
+      loadAdminPanel();
+    } catch (e) { showToast("Error: " + e.message); }
+  };
+  window.adminRejectPayment = async (paymentId) => {
+    await updateDoc(doc(db, "payments", paymentId), { status: "rejected" });
+    loadAdminPanel();
+    showToast("Payment rejected");
+  };
+  window.adminApproveWithdrawal = async (withdrawId, userId, amount) => {
+    try {
+      await runTransaction(db, async (tx) => {
+        const userRef = doc(db, "users", userId);
+        const userSnap = await tx.get(userRef);
+        if (!userSnap.exists()) throw new Error("User not found");
+        if (userSnap.data().balance < amount) throw new Error("Insufficient balance");
+
+        tx.update(userRef, { balance: increment(-amount) });
+        tx.update(doc(db, "withdrawals", withdrawId), { status: "approved", processedAt: serverTimestamp() });
+      });
+      showToast("Withdrawal approved.");
+      loadAdminPanel();
+    } catch (e) { showToast("Error: " + e.message); }
+  };
+  window.adminRejectWithdrawal = async (withdrawId) => {
+    await updateDoc(doc(db, "withdrawals", withdrawId), { status: "rejected" });
+    loadAdminPanel();
+    showToast("Withdrawal rejected");
+  };
+
+  // ========== AUTH STATE ==========
+  onAuthStateChanged(auth, async (user) => {
+    if (user) {
+      currentUser = user;
+      listenUser(user.uid);
+    } else {
+      if (unsubscribeUser) unsubscribeUser();
+      if (unsubscribeTransactions) unsubscribeTransactions();
+      currentUser = null;
+      userData = null;
+      showAuthModal();
+    }
+  });
+
+  showAuthModal();
+
+  console.log(`
+    ⚠️ IMPORTANT: For production, set up Firebase Security Rules to restrict admin actions to user with email ${ADMIN_EMAIL}.
+    Example rules:
+    rules_version = '2';
+    service cloud.firestore {
+      match /databases/{database}/documents {
+        match /users/{userId} {
+          allow read: if request.auth != null;
+          allow write: if request.auth != null && (request.auth.token.email == '${ADMIN_EMAIL}' || request.auth.uid == userId);
+        }
+        match /payments/{doc} {
+          allow read, write: if request.auth != null && request.auth.token.email == '${ADMIN_EMAIL}';
+        }
+        match /withdrawals/{doc} {
+          allow read: if request.auth != null;
+          allow write: if request.auth != null && (request.auth.token.email == '${ADMIN_EMAIL}' || request.auth.uid == resource.data.userId);
+        }
+        // ... similar for other collections
+      }
+    }
+    Also create required indexes: for users collection orderBy('email') for pagination.
+  `);
+</script>
+</body>
+</html>
